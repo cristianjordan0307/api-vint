@@ -313,6 +313,12 @@ async def get_mis_ventas(user=Depends(get_current_user_pedidos)):
             "created_at": row.get("created_at"),
         })
 
+    return {
+        "success": True,
+        "data": formatted,
+        "count": len(formatted),
+    }
+
 # ── GET /api/pedidos/prenda/{id_prenda} ──────────────────────────────────────
 
 async def obtener_detalle_venta_prenda(id_prenda: int, user) -> Dict[str, Any]:

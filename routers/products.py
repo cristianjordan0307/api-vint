@@ -4,12 +4,27 @@ routers/products.py — CRUD de prendas del vendedor autenticado.
 Migrado de: src/app/api/products/route.ts
 """
 
+import time
 from fastapi import APIRouter, Depends, HTTPException
 from dependencies import get_current_user, resolve_id_usuario
 from supabase_client import get_admin_client
 from schemas.products import ProductCreate, ProductUpdate, ProductDelete, ImagenCreate
 
 router = APIRouter(prefix="/api/products", tags=["Productos"])
+
+# Caché en memoria con TTL (5 min) para catálogos maestros públicos de alta concurrencia (DEF-003)
+_CATALOG_CACHE: dict[str, tuple[float, list]] = {}
+_CATALOG_TTL_SECONDS = 300.0
+
+
+def _get_cached(key: str, fetcher):
+    now = time.monotonic()
+    hit = _CATALOG_CACHE.get(key)
+    if hit and (now - hit[0]) < _CATALOG_TTL_SECONDS:
+        return hit[1]
+    data = fetcher()
+    _CATALOG_CACHE[key] = (now, data)
+    return data
 
 
 # ── Helpers ──────────────────────────────────────────────────────────────────
@@ -47,6 +62,23 @@ def normalize_genero(gender_raw: str | None) -> str:
         return "Unisex"
 
 
+def normalize_legacy_condicion(condicion_raw: str | None) -> str:
+    """
+    Normaliza el texto legacy para la columna catalogo.prendas.condicion (VARCHAR(10)).
+    El nombre completo y normalizado del estado se almacena vía FK en id_estado_prenda
+    apuntando a catalogo.estados_prenda.
+    """
+    val = (condicion_raw or "").strip()
+    upper = val.upper()
+    if "NUEVO" in upper or "ETIQUETA" in upper:
+        return "NUEVO"
+    if not val:
+        return "USADO"
+    if len(val) <= 10:
+        return val
+    return "USADO"
+
+
 def get_catalogo_client():
     """Cliente admin apuntando al esquema catalogo."""
     from supabase import create_client
@@ -80,51 +112,56 @@ async def _verify_prenda_owner(client, id_prenda: int, id_usuario: int):
 # ── GET /api/products/categories ─────────────────────────────────────────────
 
 @router.get("/categories")
-async def get_categories():
-    """Obtener todas las categorías de prendas del catálogo."""
-    client = get_admin_client()
-    resp = (
-        client.schema("catalogo")
-        .from_("categorias")
-        .select("id_categoria, nombre")
-        .order("nombre")
-        .execute()
-    )
-    mapped = [{"id": str(c["id_categoria"]), "nombre": c["nombre"]} for c in resp.data or []]
-    return mapped
+def get_categories():
+    """Obtener todas las categorías de prendas del catálogo (con caché TTL y threadpool)."""
+    def _fetch():
+        client = get_admin_client()
+        resp = (
+            client.schema("catalogo")
+            .from_("categorias")
+            .select("id_categoria, nombre")
+            .order("nombre")
+            .execute()
+        )
+        return [{"id": str(c["id_categoria"]), "nombre": c["nombre"]} for c in resp.data or []]
+    return _get_cached("categories", _fetch)
 
 
 # ── GET /api/products/marcas ──────────────────────────────────────────────────
 
 @router.get("/marcas")
-async def get_marcas():
+def get_marcas():
     """Retorna todas las marcas del catálogo para el dropdown de publicación. Sin auth."""
-    client = get_admin_client()
-    resp = (
-        client.schema("catalogo")
-        .from_("marcas")
-        .select("id_marca, nombre")
-        .order("nombre")
-        .execute()
-    )
-    return resp.data or []
+    def _fetch():
+        client = get_admin_client()
+        resp = (
+            client.schema("catalogo")
+            .from_("marcas")
+            .select("id_marca, nombre")
+            .order("nombre")
+            .execute()
+        )
+        return resp.data or []
+    return _get_cached("marcas", _fetch)
 
 
 # ── GET /api/products/estados ─────────────────────────────────────────────────
 
 @router.get("/estados", summary="Get Estados Prenda", tags=["Productos"])
-async def get_estados_prenda():
+def get_estados_prenda():
     """Retorna los estados o condiciones físicas disponibles para las prendas."""
-    client = get_admin_client()
-    res = (
-        client.schema("catalogo")
-        .from_("estados_prenda")
-        .select("id_estado_prenda, nombre, codigo, descripcion, orden")
-        .eq("activo", True)
-        .order("orden")
-        .execute()
-    )
-    return res.data or []
+    def _fetch():
+        client = get_admin_client()
+        res = (
+            client.schema("catalogo")
+            .from_("estados_prenda")
+            .select("id_estado_prenda, nombre, codigo, descripcion, orden")
+            .eq("activo", True)
+            .order("orden")
+            .execute()
+        )
+        return res.data or []
+    return _get_cached("estados", _fetch)
 
 
 # ── GET /api/products/{id_prenda} ─────────────────────────────────────────────
@@ -601,7 +638,7 @@ async def create_product(body: ProductCreate, user=Depends(get_current_user)):
         "color": body.color or "Combinado",
         "genero": normalize_genero(body.gender),
         "id_estado_prenda": id_estado,
-        "condicion": condicion_texto,
+        "condicion": normalize_legacy_condicion(condicion_texto),
         "estado_publicacion": estado_pub,
     }
 
@@ -693,7 +730,7 @@ async def update_product(body: ProductUpdate, user=Depends(get_current_user)):
                 .execute()
             )
             if res_est.data:
-                db_update["condicion"] = res_est.data[0]["nombre"]
+                db_update["condicion"] = normalize_legacy_condicion(res_est.data[0]["nombre"])
         except Exception:
             pass
     elif body.condition is not None:
@@ -708,11 +745,11 @@ async def update_product(body: ProductUpdate, user=Depends(get_current_user)):
             )
             if res_est.data:
                 db_update["id_estado_prenda"] = res_est.data[0]["id_estado_prenda"]
-                db_update["condicion"] = res_est.data[0]["nombre"]
+                db_update["condicion"] = normalize_legacy_condicion(res_est.data[0]["nombre"])
             else:
-                db_update["condicion"] = body.condition
+                db_update["condicion"] = normalize_legacy_condicion(body.condition)
         except Exception:
-            db_update["condicion"] = body.condition
+            db_update["condicion"] = normalize_legacy_condicion(body.condition)
 
     if body.category_id is not None:
         db_update["id_categoria"] = body.category_id

@@ -39,6 +39,20 @@ async def pedido_error_handler(request: Request, exc: PedidoError):
         },
     )
 
+# ── Cabeceras de seguridad HTTP (OWASP A05) ──────────────────────────────────
+@app.middleware("http")
+async def security_headers_middleware(request: Request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("Strict-Transport-Security", "max-age=63072000; includeSubDomains; preload")
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    if not request.url.path.startswith(("/docs", "/redoc", "/openapi.json")):
+        response.headers.setdefault("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
+    return response
+
+
 # ── CORS ─────────────────────────────────────────────────────────────────────
 # Permitir peticiones desde el frontend (Next.js + Flutter Web en cualquier puerto local, y producción)
 app.add_middleware(
