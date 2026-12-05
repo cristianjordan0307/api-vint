@@ -1,12 +1,13 @@
 """
 dependencies.py — Dependencias inyectables de FastAPI.
 
-Provee autenticación JWT y verificación de rol ADMIN
-para proteger los endpoints de la API.
+Provee autenticación JWT (Supabase Auth o JWT local en PostgreSQL 17)
+y verificación de rol ADMIN para proteger los endpoints de la API.
 """
 
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from config import get_settings
 from supabase_client import get_admin_client
 
 security = HTTPBearer()
@@ -17,7 +18,7 @@ async def get_current_user(
     credentials: HTTPAuthorizationCredentials = Depends(security),
 ):
     """
-    Extrae el JWT del header Authorization, lo verifica con Supabase Auth.
+    Extrae el JWT del header Authorization y lo verifica según DB_BACKEND.
     Retorna el objeto user si es válido, sino lanza 401.
     """
     token = credentials.credentials
@@ -75,11 +76,10 @@ async def get_token(
 async def verify_admin(user=Depends(get_current_user)):
     """
     Verifica que el usuario autenticado tenga rol ADMIN.
-    Consulta seguridad.usuarios → seguridad.roles.
+    Consulta seguridad.usuarios -> seguridad.roles.
     """
     client = get_admin_client()
 
-    # Buscar el id_rol del usuario
     user_resp = (
         client.schema("seguridad")
         .from_("usuarios")
@@ -95,7 +95,6 @@ async def verify_admin(user=Depends(get_current_user)):
             detail="No tienes permisos de administrador.",
         )
 
-    # Buscar el nombre del rol
     rol_resp = (
         client.schema("seguridad")
         .from_("roles")
@@ -115,8 +114,23 @@ async def verify_admin(user=Depends(get_current_user)):
 
 
 async def resolve_id_usuario(email: str) -> int | None:
-    """Resuelve el id_usuario (integer) a partir del correo, usando la función RPC."""
+    """Resuelve el id_usuario (integer) a partir del correo."""
+    settings = get_settings()
     client = get_admin_client()
+    if settings.DB_BACKEND == "postgres":
+        try:
+            resp = (
+                client.schema("seguridad")
+                .from_("usuarios")
+                .select("id_usuario")
+                .eq("correo", email.strip().lower())
+                .single()
+                .execute()
+            )
+            if resp.data:
+                return int(resp.data["id_usuario"])
+        except Exception:
+            pass
     try:
         resp = client.rpc("get_id_usuario_por_correo", {"p_correo": email}).execute()
         if resp.data is not None:

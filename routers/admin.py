@@ -156,10 +156,28 @@ async def delete_user(
             detail="No puedes eliminar tu propia cuenta de administrador.",
         )
 
-    # Eliminar de BD
-    client.schema("seguridad").from_("usuarios").delete().eq(
-        "id_usuario", user_id
-    ).execute()
+    # Eliminar de BD. Si el usuario tiene prendas, pedidos u otros registros
+    # relacionados (llave foránea), se desactiva en lugar de borrarse para no
+    # perder el historial de ventas ni dejar datos huérfanos.
+    try:
+        client.schema("seguridad").from_("usuarios").delete().eq(
+            "id_usuario", user_id
+        ).execute()
+    except Exception as exc:
+        texto = str(exc).lower()
+        if "foreign key" not in texto and "23503" not in texto and "llave foránea" not in texto:
+            raise HTTPException(status_code=500, detail="No se pudo eliminar el usuario.") from exc
+        client.schema("seguridad").from_("usuarios").update({"activo": False}).eq(
+            "id_usuario", user_id
+        ).execute()
+        return {
+            "success": True,
+            "desactivado": True,
+            "message": (
+                f"El usuario {user_data['correo']} tiene prendas o pedidos registrados, "
+                "así que se desactivó en lugar de eliminarse."
+            ),
+        }
 
     # Eliminar de Supabase Auth
     if user_data.get("id_auth_supabase"):

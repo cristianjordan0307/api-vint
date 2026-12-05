@@ -1,37 +1,48 @@
 """
-supabase_client.py — Clientes de Supabase para la API.
+supabase_client.py — Fábrica unificada de cliente de base de datos para la API.
 
-- admin_client: usa service_role key, bypassa RLS. Solo para operaciones de servidor.
-- query_catalogo: función helper para consultar el schema 'catalogo' via PostgREST HTTP.
+- Cuando DB_BACKEND=supabase: retorna el cliente oficial de Supabase.
+- Cuando DB_BACKEND=postgres: retorna PostgresCompatClient conectado al pool
+  de PostgreSQL 17 (DATABASE_URL).
 """
 
-from supabase import create_client, Client
+from typing import Any
 from config import get_settings
 
 
-def get_admin_client() -> Client:
-    """Cliente administrativo con permisos de service_role (bypassa RLS)."""
+def get_admin_client() -> Any:
+    """Cliente administrativo (service_role en Supabase o pool directo en PostgreSQL 17)."""
     s = get_settings()
+    if s.DB_BACKEND == "postgres":
+        from db_postgres import PostgresCompatClient
+        return PostgresCompatClient()
+
+    from supabase import create_client
     return create_client(s.SUPABASE_URL, s.SUPABASE_SERVICE_ROLE_KEY)
 
 
-def get_anon_client() -> Client:
-    """Cliente con anon key (respeta RLS)."""
+def get_anon_client() -> Any:
+    """Cliente público/anónimo (anon key en Supabase o pool local en PostgreSQL 17)."""
     s = get_settings()
+    if s.DB_BACKEND == "postgres":
+        from db_postgres import PostgresCompatClient
+        return PostgresCompatClient()
+
+    from supabase import create_client
     return create_client(s.SUPABASE_URL, s.SUPABASE_ANON_KEY)
 
 
-def get_admin_client_for_schema(schema: str) -> Client:
-    """
-    Intenta crear cliente con schema específico.
-    Si ClientOptions falla (bug en ciertas versiones de supabase-py),
-    devuelve el cliente por defecto y el llamador debe usar schema() encadenado.
-    """
+def get_admin_client_for_schema(schema: str) -> Any:
+    """Crea cliente apuntando al schema indicado."""
     s = get_settings()
+    if s.DB_BACKEND == "postgres":
+        from db_postgres import PostgresCompatClient
+        return PostgresCompatClient(default_schema=schema)
+
+    from supabase import create_client
     try:
         from supabase.lib.client_options import ClientOptions
         opts = ClientOptions(schema=schema)
         return create_client(s.SUPABASE_URL, s.SUPABASE_SERVICE_ROLE_KEY, options=opts)
     except Exception:
-        # Fallback: cliente normal, el schema se pasa con .schema() en la query
         return create_client(s.SUPABASE_URL, s.SUPABASE_SERVICE_ROLE_KEY)

@@ -1,0 +1,24 @@
+# Evita que secretos y archivos locales entren en la imagen vint-api (TR-02).
+# Las variables se inyectan en tiempo de ejecución desde infra/docker-compose.yml.
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+venv/
+.venv/
+.pytest_cache/
+
+# Control de versiones y editores
+.git/
+.gitignore
+.vscode/
+.idea/
+
+# Datos y archivos que no pertenecen a la imagen
+*.dump
+*.sha256
+*.tar.gz
+*.csv

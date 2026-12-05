@@ -1,6 +1,10 @@
 fastapi==0.115.*
 uvicorn[standard]==0.34.*
 supabase==2.*
+psycopg[binary,pool]==3.2.*
+PyJWT==2.*
+bcrypt==4.*
+python-multipart==0.*
 python-dotenv==1.*
 pydantic-settings==2.*
 httpx==0.28.*
