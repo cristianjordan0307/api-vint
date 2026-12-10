@@ -114,6 +114,89 @@ async def verify_admin(user=Depends(get_current_user)):
     return user
 
 
+# ── Control de acceso por rol ────────────────────────────────────────────────
+# Roles existentes en seguridad.roles: ADMIN, VENDEDOR, COMPRADOR
+
+ROL_ADMIN = "ADMIN"
+ROL_VENDEDOR = "VENDEDOR"
+ROL_COMPRADOR = "COMPRADOR"
+
+
+def _get_nombre_rol(user) -> str | None:
+    """Devuelve el nombre del rol (en mayúsculas) del usuario autenticado, o None."""
+    client = get_admin_client()
+    try:
+        u = (
+            client.schema("seguridad")
+            .from_("usuarios")
+            .select("id_rol")
+            .eq("id_auth_supabase", user.id)
+            .limit(1)
+            .execute()
+        )
+        if u.data:
+            r = (
+                client.schema("seguridad")
+                .from_("roles")
+                .select("nombre")
+                .eq("id_rol", u.data[0]["id_rol"])
+                .limit(1)
+                .execute()
+            )
+            if r.data:
+                return str(r.data[0]["nombre"]).upper()
+    except Exception:
+        pass
+    # Fallback: rol guardado en el metadata del token de Supabase
+    meta = getattr(user, "user_metadata", None) or {}
+    rol = meta.get("role")
+    return str(rol).upper() if rol else None
+
+
+def require_roles(*roles: str):
+    """
+    Dependencia que exige un token válido Y que el usuario tenga uno de los roles dados.
+    401 si el token es inválido/ausente, 403 si el rol no tiene acceso.
+    """
+    permitidos = {r.upper() for r in roles}
+
+    async def _checker(user=Depends(get_current_user)):
+        if _get_nombre_rol(user) not in permitidos:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Acceso denegado. Rol requerido: {' o '.join(sorted(permitidos))}.",
+            )
+        return user
+
+    _checker._roles = permitidos
+    return _checker
+
+
+def require_roles_pedidos(*roles: str):
+    """Igual que require_roles, pero con el formato de error estructurado de pedidos."""
+    from schemas.pedidos import PedidoError
+
+    permitidos = {r.upper() for r in roles}
+
+    async def _checker(user=Depends(get_current_user_pedidos)):
+        if _get_nombre_rol(user) not in permitidos:
+            raise PedidoError(
+                status_code=status.HTTP_403_FORBIDDEN,
+                error=f"Acceso denegado. Rol requerido: {' o '.join(sorted(permitidos))}.",
+                code="ROL_NO_AUTORIZADO",
+            )
+        return user
+
+    _checker._roles = permitidos
+    return _checker
+
+
+# Atajos listos para usar en los routers
+require_vendedor = require_roles(ROL_VENDEDOR)
+require_comprador_pedidos = require_roles_pedidos(ROL_COMPRADOR)
+require_vendedor_pedidos = require_roles_pedidos(ROL_VENDEDOR)
+
+
 async def resolve_id_usuario(email: str) -> int | None:
     """Resuelve el id_usuario (integer) a partir del correo, usando la función RPC."""
     client = get_admin_client()
@@ -124,3 +207,7 @@ async def resolve_id_usuario(email: str) -> int | None:
     except Exception:
         pass
     return None
+
+
+verify_admin._roles = {ROL_ADMIN}  # para documentar el rol en Swagger
+

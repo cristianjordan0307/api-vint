@@ -66,6 +66,52 @@ app.include_router(reportes.router)
 
 
 
+# ── Documentación OpenAPI: 401/403 en endpoints protegidos ───────────────────
+def custom_openapi():
+    if app.openapi_schema:
+        return app.openapi_schema
+    from fastapi.openapi.utils import get_openapi
+
+    schema = get_openapi(
+        title=app.title,
+        version=app.version,
+        description=app.description
+        + "\n\n**Autenticación:** los endpoints con candado requieren el `access_token` (JWT, "
+        "empieza con `eyJ...`) del usuario, enviado como `Authorization: Bearer <token>`. "
+        "Cada endpoint indica el rol necesario (ADMIN, VENDEDOR o COMPRADOR); "
+        "con un token de otro rol responde `403`.",
+        routes=app.routes,
+    )
+    # Etiqueta de rol requerido en la descripción de cada endpoint
+    from fastapi.routing import APIRoute
+
+    def _roles_de(dependant):
+        found = set()
+        for d in dependant.dependencies:
+            found |= set(getattr(d.call, "_roles", ()))
+            found |= _roles_de(d)
+        return found
+
+    for route in app.routes:
+        if isinstance(route, APIRoute):
+            roles = _roles_de(route.dependant)
+            if roles:
+                op = schema["paths"][route.path][next(iter(route.methods)).lower()]
+                tag = "🔒 **Rol requerido:** " + " / ".join(sorted(roles))
+                op["description"] = tag + "\n\n" + (op.get("description") or "")
+    err = {"application/json": {"schema": {"type": "object", "properties": {"detail": {"type": "string"}}}}}
+    for path_item in schema.get("paths", {}).values():
+        for op in path_item.values():
+            if isinstance(op, dict) and op.get("security"):
+                op["responses"].setdefault("401", {"description": "Token ausente, inválido o expirado.", "content": err})
+                op["responses"].setdefault("403", {"description": "El rol del token no tiene acceso a este endpoint.", "content": err})
+    app.openapi_schema = schema
+    return schema
+
+
+app.openapi = custom_openapi
+
+
 # ── Health check ─────────────────────────────────────────────────────────────
 @app.get("/", tags=["Health"])
 async def health():

@@ -3,7 +3,7 @@ routers/vendedor.py — Endpoints del dashboard del vendedor autenticado.
 """
 
 from fastapi import APIRouter, Depends, HTTPException
-from dependencies import get_current_user, resolve_id_usuario
+from dependencies import require_vendedor, resolve_id_usuario
 from supabase_client import get_admin_client
 from schemas.perfil import PerfilPublicoResponse
 
@@ -26,7 +26,7 @@ async def get_vendedor_publico(identifier: str):
 # -- GET /api/vendedor/stats --------------------------------------------------
 
 @router.get("/stats")
-async def get_vendedor_stats(user=Depends(get_current_user)):
+async def get_vendedor_stats(user=Depends(require_vendedor)):
     """
     Retorna las estadisticas del vendedor autenticado desde la vista
     seguridad.v_dashboard_vendedores. Se usa en la pantalla Home de la app.

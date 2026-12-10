@@ -4,7 +4,7 @@ routers/pedidos.py — Gestión de pedidos e historial de compras y ventas.
 
 from fastapi import APIRouter, Depends
 from typing import Any, Dict
-from dependencies import get_current_user_pedidos
+from dependencies import require_comprador_pedidos, require_vendedor_pedidos
 from supabase_client import get_admin_client
 from schemas.pedidos import CompraRequest, PedidoError
 
@@ -215,7 +215,7 @@ async def ejecutar_compra_simulada(body: CompraRequest, user) -> Dict[str, Any]:
 # ── GET /api/pedidos/mis-compras ─────────────────────────────────────────────
 
 @router.get("/mis-compras")
-async def get_mis_compras(user=Depends(get_current_user_pedidos)):
+async def get_mis_compras(user=Depends(require_comprador_pedidos)):
     """
     Retorna todas las compras del usuario autenticado (como comprador),
     ordenadas de más reciente a más antigua.
@@ -256,7 +256,7 @@ async def get_mis_compras(user=Depends(get_current_user_pedidos)):
 # ── GET /api/pedidos/mis-ventas ──────────────────────────────────────────────
 
 @router.get("/mis-ventas")
-async def get_mis_ventas(user=Depends(get_current_user_pedidos)):
+async def get_mis_ventas(user=Depends(require_vendedor_pedidos)):
     """
     Retorna todas las ventas del usuario autenticado (como vendedor),
     ordenadas de más reciente a más antigua con el nombre del comprador.
@@ -312,6 +312,13 @@ async def get_mis_ventas(user=Depends(get_current_user_pedidos)):
             "nombre_comprador": buyer_name,
             "created_at": row.get("created_at"),
         })
+
+    return {
+        "success": True,
+        "data": formatted,
+        "count": len(formatted),
+    }
+
 
 # ── GET /api/pedidos/prenda/{id_prenda} ──────────────────────────────────────
 
@@ -383,7 +390,7 @@ async def obtener_detalle_venta_prenda(id_prenda: int, user) -> Dict[str, Any]:
 
 
 @router.get("/prenda/{id_prenda}")
-async def get_detalle_venta_prenda(id_prenda: int, user=Depends(get_current_user_pedidos)):
+async def get_detalle_venta_prenda(id_prenda: int, user=Depends(require_vendedor_pedidos)):
     """Obtiene los datos del pedido de una prenda vendida específica."""
     return await obtener_detalle_venta_prenda(id_prenda, user)
 
@@ -391,7 +398,7 @@ async def get_detalle_venta_prenda(id_prenda: int, user=Depends(get_current_user
 # ── POST /api/pedidos/comprar (Alias conveniente) ────────────────────────────
 
 @router.post("/comprar")
-async def comprar_alias(body: CompraRequest, user=Depends(get_current_user_pedidos)):
+async def comprar_alias(body: CompraRequest, user=Depends(require_comprador_pedidos)):
     """Alias para POST /api/checkout/comprar permitiendo consumo bajo /api/pedidos/comprar."""
     return await ejecutar_compra_simulada(body, user)
 
@@ -491,7 +498,7 @@ async def ejecutar_cancelacion_pedido(pedido_id: str, user) -> Dict[str, Any]:
 
 
 @router.post("/{pedido_id}/cancelar")
-async def cancelar_pedido(pedido_id: str, user=Depends(get_current_user_pedidos)):
+async def cancelar_pedido(pedido_id: str, user=Depends(require_comprador_pedidos)):
     """
     Cancela un pedido y reactiva la prenda asociada para que vuelva a estar DISPONIBLE.
     Solo el comprador puede cancelar su pedido.

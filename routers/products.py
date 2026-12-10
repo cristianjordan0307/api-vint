@@ -5,7 +5,7 @@ Migrado de: src/app/api/products/route.ts
 """
 
 from fastapi import APIRouter, Depends, HTTPException
-from dependencies import get_current_user, resolve_id_usuario
+from dependencies import require_vendedor, resolve_id_usuario
 from supabase_client import get_admin_client
 from schemas.products import ProductCreate, ProductUpdate, ProductDelete, ImagenCreate
 
@@ -130,7 +130,7 @@ async def get_estados_prenda():
 # ── GET /api/products/{id_prenda} ─────────────────────────────────────────────
 
 @router.get("/{id_prenda}")
-async def get_product_detail(id_prenda: int, user=Depends(get_current_user)):
+async def get_product_detail(id_prenda: int, user=Depends(require_vendedor)):
     """Retorna datos completos de una prenda con sus imágenes. Solo el propietario puede acceder."""
     id_usuario = await resolve_id_usuario(user.email)
     if not id_usuario:
@@ -232,7 +232,7 @@ async def get_product_detail(id_prenda: int, user=Depends(get_current_user)):
 # ── POST /api/products/{id_prenda}/imagenes ───────────────────────────────────
 
 @router.post("/{id_prenda}/imagenes", status_code=201)
-async def add_imagen(id_prenda: int, body: ImagenCreate, user=Depends(get_current_user)):
+async def add_imagen(id_prenda: int, body: ImagenCreate, user=Depends(require_vendedor)):
     """Agrega una imagen a una prenda. La app sube el archivo a Storage y envía la URL."""
     id_usuario = await resolve_id_usuario(user.email)
     if not id_usuario:
@@ -269,7 +269,7 @@ async def add_imagen(id_prenda: int, body: ImagenCreate, user=Depends(get_curren
 # ── DELETE /api/products/{id_prenda}/imagenes/{id_imagen} ─────────────────────
 
 @router.delete("/{id_prenda}/imagenes/{id_imagen}")
-async def delete_imagen(id_prenda: int, id_imagen: int, user=Depends(get_current_user)):
+async def delete_imagen(id_prenda: int, id_imagen: int, user=Depends(require_vendedor)):
     """Elimina una imagen de una prenda. Verifica ownership antes de proceder."""
     id_usuario = await resolve_id_usuario(user.email)
     if not id_usuario:
@@ -300,7 +300,7 @@ async def delete_imagen(id_prenda: int, id_imagen: int, user=Depends(get_current
 # ── PATCH /api/products/{id_prenda}/imagenes/{id_imagen}/principal ─────────────
 
 @router.patch("/{id_prenda}/imagenes/{id_imagen}/principal")
-async def set_imagen_principal(id_prenda: int, id_imagen: int, user=Depends(get_current_user)):
+async def set_imagen_principal(id_prenda: int, id_imagen: int, user=Depends(require_vendedor)):
     """Marca una imagen como principal y desmarca el resto (solo una principal por prenda)."""
     id_usuario = await resolve_id_usuario(user.email)
     if not id_usuario:
@@ -337,7 +337,7 @@ async def set_imagen_principal(id_prenda: int, id_imagen: int, user=Depends(get_
 # ── GET /api/products ────────────────────────────────────────────────────────
 
 @router.get("")
-async def get_products(user=Depends(get_current_user)):
+async def get_products(user=Depends(require_vendedor)):
     """Obtener las prendas del vendedor autenticado, con nombre de categoría."""
     id_usuario = await resolve_id_usuario(user.email)
     if not id_usuario:
@@ -433,7 +433,7 @@ async def get_products(user=Depends(get_current_user)):
 # ── POST /api/products ───────────────────────────────────────────────────────
 
 @router.post("", status_code=201)
-async def create_product(body: ProductCreate, user=Depends(get_current_user)):
+async def create_product(body: ProductCreate, user=Depends(require_vendedor)):
     """Crear una nueva prenda en el catálogo."""
     id_usuario = await resolve_id_usuario(user.email)
     if not id_usuario:
@@ -633,7 +633,7 @@ async def create_product(body: ProductCreate, user=Depends(get_current_user)):
 # ── PATCH /api/products ──────────────────────────────────────────────────────
 
 @router.patch("")
-async def update_product(body: ProductUpdate, user=Depends(get_current_user)):
+async def update_product(body: ProductUpdate, user=Depends(require_vendedor)):
     """Actualizar campos de una prenda existente (incluyendo imagen principal)."""
     id_usuario = await resolve_id_usuario(user.email)
     if not id_usuario:
@@ -811,7 +811,7 @@ async def update_product(body: ProductUpdate, user=Depends(get_current_user)):
 # ── DELETE /api/products ─────────────────────────────────────────────────────
 
 @router.delete("")
-async def delete_products(body: ProductDelete, user=Depends(get_current_user)):
+async def delete_products(body: ProductDelete, user=Depends(require_vendedor)):
     """
     Eliminar una o varias prendas por sus IDs.
     Primero elimina las imágenes asociadas para evitar errores de FK constraint.
