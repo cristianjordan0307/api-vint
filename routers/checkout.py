@@ -8,7 +8,7 @@ from typing import List, Optional
 import httpx
 from config import get_settings
 from supabase_client import get_admin_client
-from dependencies import get_current_user_pedidos
+from dependencies import require_comprador_pedidos, require_vendedor_pedidos, require_roles, ROL_COMPRADOR
 from schemas.pedidos import CompraRequest
 from routers.pedidos import (
     ejecutar_compra_simulada,
@@ -25,7 +25,7 @@ settings = get_settings()
 # ── POST /api/checkout/comprar (Compra Simulada) ─────────────────────────────
 
 @router.post("/comprar")
-async def comprar_simulado(body: CompraRequest, user=Depends(get_current_user_pedidos)):
+async def comprar_simulado(body: CompraRequest, user=Depends(require_comprador_pedidos)):
     """
     Endpoint principal para compra simulada.
     Valida disponibilidad de prendas, registra los pedidos y actualiza inventario.
@@ -36,25 +36,25 @@ async def comprar_simulado(body: CompraRequest, user=Depends(get_current_user_pe
 # ── Aliases bajo /api/checkout ───────────────────────────────────────────────
 
 @router.get("/mis-compras")
-async def checkout_mis_compras(user=Depends(get_current_user_pedidos)):
+async def checkout_mis_compras(user=Depends(require_comprador_pedidos)):
     """Alias para consultar compras bajo /api/checkout/mis-compras."""
     return await fetch_mis_compras(user)
 
 
 @router.get("/mis-ventas")
-async def checkout_mis_ventas(user=Depends(get_current_user_pedidos)):
+async def checkout_mis_ventas(user=Depends(require_vendedor_pedidos)):
     """Alias para consultar ventas bajo /api/checkout/mis-ventas."""
     return await fetch_mis_ventas(user)
 
 
 @router.get("/prenda/{id_prenda}")
-async def checkout_detalle_venta_prenda(id_prenda: int, user=Depends(get_current_user_pedidos)):
+async def checkout_detalle_venta_prenda(id_prenda: int, user=Depends(require_vendedor_pedidos)):
     """Alias para consultar detalle de venta bajo /api/checkout/prenda/{id_prenda}."""
     return await obtener_detalle_venta_prenda(id_prenda, user)
 
 
 @router.post("/{pedido_id}/cancelar")
-async def checkout_cancelar_pedido(pedido_id: str, user=Depends(get_current_user_pedidos)):
+async def checkout_cancelar_pedido(pedido_id: str, user=Depends(require_comprador_pedidos)):
     """Alias para cancelar pedido bajo /api/checkout/{pedido_id}/cancelar."""
     return await ejecutar_cancelacion_pedido(pedido_id, user)
 
@@ -72,7 +72,7 @@ class PreferenceCreate(BaseModel):
     email_comprador: str
 
 @router.post("/mercadopago")
-async def create_mercadopago_preference(body: PreferenceCreate):
+async def create_mercadopago_preference(body: PreferenceCreate, user=Depends(require_roles(ROL_COMPRADOR))):
     """
     Genera una preferencia de pago en Mercado Pago y retorna el ID de preferencia
     y la URL de redirección (init_point).
