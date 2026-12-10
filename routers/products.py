@@ -1,10 +1,10 @@
-"""
+﻿"""
 routers/products.py — CRUD de prendas del vendedor autenticado.
 
 Migrado de: src/app/api/products/route.ts
 """
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from dependencies import require_vendedor, resolve_id_usuario
 from supabase_client import get_admin_client
 from schemas.products import ProductCreate, ProductUpdate, ProductDelete, ImagenCreate
@@ -80,25 +80,35 @@ async def _verify_prenda_owner(client, id_prenda: int, id_usuario: int):
 # ── GET /api/products/categories ─────────────────────────────────────────────
 
 @router.get("/categories")
-async def get_categories():
-    """Obtener todas las categorías de prendas del catálogo."""
+async def get_categories(response: Response):
+    """Obtener todas las categorías de prendas del catálogo (orden alfabético, sin caché)."""
+    response.headers["Cache-Control"] = "no-store"
     client = get_admin_client()
     resp = (
         client.schema("catalogo")
         .from_("categorias")
-        .select("id_categoria, nombre")
+        .select("id_categoria, nombre, descripcion")
         .order("nombre")
         .execute()
     )
-    mapped = [{"id": str(c["id_categoria"]), "nombre": c["nombre"]} for c in resp.data or []]
-    return mapped
+    return [
+        {
+            "id": str(c["id_categoria"]),
+            "id_categoria": c["id_categoria"],
+            "nombre": c["nombre"],
+            "descripcion": c.get("descripcion") or "",
+        }
+        for c in resp.data or []
+    ]
 
 
-# ── GET /api/products/marcas ──────────────────────────────────────────────────
+# ── GET /api/products/marcas (alias: /brands) ────────────────────────────────
 
 @router.get("/marcas")
-async def get_marcas():
-    """Retorna todas las marcas del catálogo para el dropdown de publicación. Sin auth."""
+@router.get("/brands", include_in_schema=True)
+async def get_marcas(response: Response):
+    """Retorna todas las marcas del catálogo (orden alfabético, sin caché). Sin auth. Alias: `/brands`."""
+    response.headers["Cache-Control"] = "no-store"
     client = get_admin_client()
     resp = (
         client.schema("catalogo")
@@ -108,7 +118,6 @@ async def get_marcas():
         .execute()
     )
     return resp.data or []
-
 
 # ── GET /api/products/estados ─────────────────────────────────────────────────
 

@@ -9,17 +9,22 @@ from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from supabase_client import get_admin_client
 
-security = HTTPBearer()
+security = HTTPBearer(auto_error=False)
 security_pedidos = HTTPBearer(auto_error=False)
 
 
 async def get_current_user(
-    credentials: HTTPAuthorizationCredentials = Depends(security),
+    credentials: HTTPAuthorizationCredentials | None = Depends(security),
 ):
     """
     Extrae el JWT del header Authorization, lo verifica con Supabase Auth.
     Retorna el objeto user si es válido, sino lanza 401.
     """
+    if not credentials or not credentials.credentials:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Token requerido. Envía Authorization: Bearer <token>.",
+        )
     token = credentials.credentials
     try:
         client = get_admin_client()
@@ -66,9 +71,11 @@ async def get_current_user_pedidos(
 
 
 async def get_token(
-    credentials: HTTPAuthorizationCredentials = Depends(security),
+    credentials: HTTPAuthorizationCredentials | None = Depends(security),
 ) -> str:
     """Extrae el token raw del header Authorization."""
+    if not credentials:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token requerido.")
     return credentials.credentials
 
 
